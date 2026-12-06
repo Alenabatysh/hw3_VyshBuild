@@ -1,0 +1,89 @@
+services:
+  store-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: store
+      POSTGRES_PASSWORD: store
+      POSTGRES_DB: store_db
+    volumes:
+      - store_db_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U store -d store_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  analyze-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: analyze
+      POSTGRES_PASSWORD: analyze
+      POSTGRES_DB: analyze_db
+    volumes:
+      - analyze_db_data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U analyze -d analyze_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  store:
+    build: ./StoreService
+    environment:
+      ConnectionStrings__StoreDb: Host=store-db;Port=5432;Database=store_db;Username=store;Password=store
+    ports:
+      - "8081:8080"
+    volumes:
+      - store_artifacts:/data
+    depends_on:
+      store-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  analyze:
+    build: ./AnalyzeService
+    environment:
+      ConnectionStrings__AnalyzeDb: Host=analyze-db;Port=5432;Database=analyze_db;Username=analyze;Password=analyze
+      STORE_BASE_URL: http://store:8080
+    ports:
+      - "8082:8080"
+    depends_on:
+      analyze-db:
+        condition: service_healthy
+      store:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  gateway:
+    build: ./Gateway
+    environment:
+      STORE_BASE_URL: http://store:8080
+      ANALYZE_BASE_URL: http://analyze:8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      store:
+        condition: service_healthy
+      analyze:
+        condition: service_healthy
+
+volumes:
+  store_db_data:
+  analyze_db_data:
+  store_artifacts:
